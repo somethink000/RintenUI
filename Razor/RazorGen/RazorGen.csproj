@@ -5,7 +5,7 @@
 		<TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 		<GenerateDocumentationFile>false</GenerateDocumentationFile>
 		<OutputType>Exe</OutputType>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net11.0</TargetFramework>
 		<Nullable>disable</Nullable>
 		<AssemblyName>RazorGen</AssemblyName>
 		<RootNamespace>Rinten.RazorGen</RootNamespace>
