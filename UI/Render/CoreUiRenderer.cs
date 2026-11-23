@@ -1368,11 +1368,7 @@ internal static class CoreUiRenderer
 
 						//How much of the box one copy of the picture covers, and where that copy starts. Nothing said
 						//means the whole box, which is the stretch everything relied on before there was a choice.
-						var sizeX = style.BackgroundSizeX?.GetPixels( rect.Width ) ?? rect.Width;
-						var sizeY = style.BackgroundSizeY?.GetPixels( rect.Height ) ?? rect.Height;
-
-						var atX = style.BackgroundPositionX?.GetPixels( rect.Width ) ?? 0.0f;
-						var atY = style.BackgroundPositionY?.GetPixels( rect.Height ) ?? 0.0f;
+						var (sizeX, sizeY, atX, atY) = BackgroundPlace( style, rect );
 
 						var sized = MathF.Abs( sizeX - rect.Width ) > 0.5f
 							|| MathF.Abs( sizeY - rect.Height ) > 0.5f
@@ -1881,13 +1877,56 @@ internal static class CoreUiRenderer
 			&& style.BackgroundPositionX is null && style.BackgroundPositionY is null )
 			return false;
 
-		var sizeX = style.BackgroundSizeX?.GetPixels( rect.Width ) ?? rect.Width;
-		var sizeY = style.BackgroundSizeY?.GetPixels( rect.Height ) ?? rect.Height;
-		var atX = style.BackgroundPositionX?.GetPixels( rect.Width ) ?? 0.0f;
-		var atY = style.BackgroundPositionY?.GetPixels( rect.Height ) ?? 0.0f;
+		var (sizeX, sizeY, atX, atY) = BackgroundPlace( style, rect );
 
 		return MathF.Abs( sizeX - rect.Width ) > 0.5f || MathF.Abs( sizeY - rect.Height ) > 0.5f
 			|| MathF.Abs( atX ) > 0.5f || MathF.Abs( atY ) > 0.5f;
+	}
+
+	//One copy of the background picture in the box: its size, then where its corner goes. Nothing said is the whole box.
+	//Contain, cover and auto need the picture's own size; a position in % or by keyword places within the room it leaves
+	private static (float W, float H, float X, float Y) BackgroundPlace( Styles style, Rect rect )
+	{
+		var image = style.BackgroundImage;
+		var imageW = image is { Width: > 0 } ? image.Width : rect.Width;
+		var imageH = image is { Height: > 0 } ? image.Height : rect.Height;
+
+		float w, h;
+
+		switch ( style.BackgroundSizeX?.Unit )
+		{
+			case LengthUnit.Contain or LengthUnit.Cover:
+				var fit = style.BackgroundSizeX.Value.Unit == LengthUnit.Contain
+					? MathF.Min( rect.Width / imageW, rect.Height / imageH )
+					: MathF.Max( rect.Width / imageW, rect.Height / imageH );
+				w = imageW * fit;
+				h = imageH * fit;
+				break;
+
+			case null or LengthUnit.Undefined:
+				w = rect.Width;
+				h = style.BackgroundSizeY?.GetPixels( rect.Height ) ?? rect.Height;
+				break;
+
+			case LengthUnit.Auto:
+				w = style.BackgroundSizeY is { Unit: not LengthUnit.Auto } sy ? sy.GetPixels( rect.Height ) * imageW / imageH : imageW;
+				h = style.BackgroundSizeY is { Unit: not LengthUnit.Auto } ? w * imageH / imageW : imageH;
+				break;
+
+			default:
+				w = style.BackgroundSizeX.Value.GetPixels( rect.Width );
+				h = style.BackgroundSizeY is { Unit: not LengthUnit.Auto } sy2 ? sy2.GetPixels( rect.Height ) : w * imageH / imageW;
+				break;
+		}
+
+		return (w, h, Place( style.BackgroundPositionX, rect.Width, w ), Place( style.BackgroundPositionY, rect.Height, h ));
+
+		static float Place( Length? at, float box, float size ) => at switch
+		{
+			null => 0.0f,
+			{ Unit: LengthUnit.Percentage } p => ( box - size ) * p.Value / 100.0f,
+			{ } p => p.GetPixels( box, size ),
+		};
 	}
 
 	private static void GradientBox( Styles style, Rect rect, Vector4 corners, Vector4 cornersV, float opacity, UiClip clip,
