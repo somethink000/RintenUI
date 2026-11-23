@@ -80,15 +80,29 @@ public sealed unsafe class UiWindow : IDisposable
 		Root = new WindowRoot( this );
 	}
 
+	//customRole (Wayland): a bare surface the app gives a role of its own, such as a layer-shell panel, through WaylandSurface;
+	//still drawn and given input here, while its size (Resize) and showing are the app's to say
 	/// <summary>Opens a window, hidden until <see cref="Shown"/> and frameless unless bordered; null if none can be made.</summary>
-	public static UiWindow Open( string title, int width, int height, bool bordered = false )
+	public static UiWindow Open( string title, int width, int height, bool bordered = false, bool customRole = false )
 	{
 		Start();
 
 		var flags = Sdl.WindowOpenGl | Sdl.WindowHighPixelDensity | Sdl.WindowHidden | Sdl.WindowTransparent | Sdl.WindowResizable;
 		if ( !bordered ) flags |= Sdl.WindowBorderless;
 
-		var handle = Sdl.SDL_CreateWindow( title, width, height, flags );
+		IntPtr handle;
+		if ( customRole )
+		{
+			var props = Sdl.SDL_CreateProperties();
+			Sdl.SDL_SetStringProperty( props, "SDL.window.create.title", title );
+			Sdl.SDL_SetNumberProperty( props, "SDL.window.create.width", width );
+			Sdl.SDL_SetNumberProperty( props, "SDL.window.create.height", height );
+			Sdl.SDL_SetNumberProperty( props, "SDL.window.create.flags", (long)flags );
+			Sdl.SDL_SetBooleanProperty( props, "SDL.window.create.wayland.surface_role_custom", true );
+			handle = Sdl.SDL_CreateWindowWithProperties( props );
+			Sdl.SDL_DestroyProperties( props );
+		}
+		else handle = Sdl.SDL_CreateWindow( title, width, height, flags );
 		if ( handle == IntPtr.Zero )
 		{
 			Log.Warning( $"no window {title}: {Sdl.Error()}" );
@@ -175,6 +189,20 @@ public sealed unsafe class UiWindow : IDisposable
 		Sdl.SDL_SetWindowPosition( handle, b.X, b.Y );
 		Sdl.SDL_SetWindowSize( handle, b.W, b.H );
 		Sdl.SDL_SyncWindow( handle );
+	}
+
+	/// <summary>The Wayland connection the window is on (shared by all of them); zero on another window system.</summary>
+	public IntPtr WaylandDisplay => IsOpen ? Sdl.SDL_GetPointerProperty( Sdl.SDL_GetWindowProperties( handle ), "SDL.window.wayland.display", IntPtr.Zero ) : IntPtr.Zero;
+
+	/// <summary>The window's wl_surface; zero on another window system.</summary>
+	public IntPtr WaylandSurface => IsOpen ? Sdl.SDL_GetPointerProperty( Sdl.SDL_GetWindowProperties( handle ), "SDL.window.wayland.surface", IntPtr.Zero ) : IntPtr.Zero;
+
+	/// <summary>Sets the size, in interface units: what a custom role's protocol configured it to.</summary>
+	public void Resize( int width, int height )
+	{
+		if ( !IsOpen ) return;
+		Sdl.SDL_SetWindowSize( handle, width, height );
+		Activity( 0.5 );
 	}
 
 	/// <summary>Asks the window manager to bring it to the front with the keyboard.</summary>

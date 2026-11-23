@@ -208,6 +208,19 @@ internal static unsafe partial class Sdl
 	[return: MarshalAs( UnmanagedType.U1 )]
 	public static partial bool SDL_SetBooleanProperty( uint props, string name, [MarshalAs( UnmanagedType.U1 )] bool value );
 
+	[LibraryImport( Lib, StringMarshalling = StringMarshalling.Utf8 )]
+	[return: MarshalAs( UnmanagedType.U1 )]
+	public static partial bool SDL_SetNumberProperty( uint props, string name, long value );
+
+	[LibraryImport( Lib, StringMarshalling = StringMarshalling.Utf8 )]
+	public static partial IntPtr SDL_GetPointerProperty( uint props, string name, IntPtr fallback );
+
+	[LibraryImport( Lib )]
+	public static partial uint SDL_GetWindowProperties( IntPtr window );
+
+	[LibraryImport( Lib )]
+	public static partial IntPtr SDL_CreateWindowWithProperties( uint props );
+
 	//Several windows on one GL context, displays, and waking the loop from another thread
 
 	[LibraryImport( Lib )]
