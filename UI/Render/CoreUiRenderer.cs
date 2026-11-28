@@ -701,7 +701,8 @@ internal static class CoreUiRenderer
 			WalkPanel( root, 1.0f, default, output, rasteriseText, uploadTexture );
 		}
 
-		DropCovered( output );
+		//The screen's own panels are laid out in pixels and drawn one to one, so an edge antialiases over half a pixel
+		DropCovered( output, 1.0f );
 
 		LastWalk = walk;
 	}
@@ -754,7 +755,11 @@ internal static class CoreUiRenderer
 
 		WalkPanel( root, 1.0f, default, output, rasteriseText, uploadTexture );
 
-		DropCovered( output );
+		//An opaque quad is antialiased over half a device pixel of the space it is drawn in, and a fractional desktop scale
+		//puts panel edges in the middle of a device pixel - so a cover the exact size of the box it covers still leaves a
+		//sliver of what is under it. The cut has to stop at that band, or the background behind a seam is removed and the
+		//window's clear shows through it as a one pixel line of the desktop. See DropCovered.
+		DropCovered( output, root is RootPanel panel ? panel.DeviceScale : 1.0f );
 		NoteBiggest( output );
 
 		//Kept apart from the game screen's walk, which runs inside this one where the world is drawn
@@ -775,12 +780,26 @@ internal static class CoreUiRenderer
 		}
 	}
 
-	//Drops boxes fully hidden by later opaque rectangles, saving overdraw; draw order is unchanged
-	private static void DropCovered( List<UiBatch> output )
+	//Drops boxes fully hidden by later opaque rectangles, saving overdraw; draw order is unchanged. A cover is the solid inside
+	//of such a rectangle only: its edges go out to the whole device pixels the edge's antialiasing reaches, because at a
+	//fractional desktop scale an edge falls inside a device pixel and only covers part of it. Treating that part as covered is
+	//what let a seam show the window's clear - the desktop - as a line between two panels.
+	private static void DropCovered( List<UiBatch> output, float deviceScale )
 	{
 		if ( output.Count == 0 ) return;
 
 		covers.Clear();
+
+		var scale = MathF.Max( deviceScale, 0.01f );
+
+		//Left and top inward to the far edge of the last pixel the antialias band touches; right and bottom back to the near edge
+		//of the first one. Rounded out this way the background under the band always survives, and the band's own coverage never
+		//leaves a hole for the window's clear to show through.
+		Vector4 Solid( float left, float top, float right, float bottom ) => new(
+			( MathF.Floor( left * scale + 0.5f ) + 1.0f ) / scale,
+			( MathF.Floor( top * scale + 0.5f ) + 1.0f ) / scale,
+			MathF.Floor( right * scale - 0.5f ) / scale,
+			MathF.Floor( bottom * scale - 0.5f ) / scale );
 
 		for ( var b = output.Count - 1; b >= 0; b-- )
 		{
@@ -907,7 +926,12 @@ internal static class CoreUiRenderer
 					first.MaskTexture == 0 &&
 					seenRight - seenLeft >= 1.0f && seenBottom - seenTop >= 1.0f;
 
-				if ( solid ) covers.Add( new Vector4( seenLeft, seenTop, seenRight, seenBottom ) );
+				if ( solid )
+				{
+					var cover = Solid( seenLeft, seenTop, seenRight, seenBottom );
+
+					if ( cover.z > cover.x && cover.w > cover.y ) covers.Add( cover );
+				}
 			}
 
 			if ( rebuilt is null ) continue;
@@ -1368,7 +1392,11 @@ internal static class CoreUiRenderer
 
 						//How much of the box one copy of the picture covers, and where that copy starts. Nothing said
 						//means the whole box, which is the stretch everything relied on before there was a choice.
-						var (sizeX, sizeY, atX, atY) = BackgroundPlace( style, rect );
+						var sizeX = style.BackgroundSizeX?.GetPixels( rect.Width ) ?? rect.Width;
+						var sizeY = style.BackgroundSizeY?.GetPixels( rect.Height ) ?? rect.Height;
+
+						var atX = style.BackgroundPositionX?.GetPixels( rect.Width ) ?? 0.0f;
+						var atY = style.BackgroundPositionY?.GetPixels( rect.Height ) ?? 0.0f;
 
 						var sized = MathF.Abs( sizeX - rect.Width ) > 0.5f
 							|| MathF.Abs( sizeY - rect.Height ) > 0.5f
@@ -1877,56 +1905,13 @@ internal static class CoreUiRenderer
 			&& style.BackgroundPositionX is null && style.BackgroundPositionY is null )
 			return false;
 
-		var (sizeX, sizeY, atX, atY) = BackgroundPlace( style, rect );
+		var sizeX = style.BackgroundSizeX?.GetPixels( rect.Width ) ?? rect.Width;
+		var sizeY = style.BackgroundSizeY?.GetPixels( rect.Height ) ?? rect.Height;
+		var atX = style.BackgroundPositionX?.GetPixels( rect.Width ) ?? 0.0f;
+		var atY = style.BackgroundPositionY?.GetPixels( rect.Height ) ?? 0.0f;
 
 		return MathF.Abs( sizeX - rect.Width ) > 0.5f || MathF.Abs( sizeY - rect.Height ) > 0.5f
 			|| MathF.Abs( atX ) > 0.5f || MathF.Abs( atY ) > 0.5f;
-	}
-
-	//One copy of the background picture in the box: its size, then where its corner goes. Nothing said is the whole box.
-	//Contain, cover and auto need the picture's own size; a position in % or by keyword places within the room it leaves
-	private static (float W, float H, float X, float Y) BackgroundPlace( Styles style, Rect rect )
-	{
-		var image = style.BackgroundImage;
-		var imageW = image is { Width: > 0 } ? image.Width : rect.Width;
-		var imageH = image is { Height: > 0 } ? image.Height : rect.Height;
-
-		float w, h;
-
-		switch ( style.BackgroundSizeX?.Unit )
-		{
-			case LengthUnit.Contain or LengthUnit.Cover:
-				var fit = style.BackgroundSizeX.Value.Unit == LengthUnit.Contain
-					? MathF.Min( rect.Width / imageW, rect.Height / imageH )
-					: MathF.Max( rect.Width / imageW, rect.Height / imageH );
-				w = imageW * fit;
-				h = imageH * fit;
-				break;
-
-			case null or LengthUnit.Undefined:
-				w = rect.Width;
-				h = style.BackgroundSizeY?.GetPixels( rect.Height ) ?? rect.Height;
-				break;
-
-			case LengthUnit.Auto:
-				w = style.BackgroundSizeY is { Unit: not LengthUnit.Auto } sy ? sy.GetPixels( rect.Height ) * imageW / imageH : imageW;
-				h = style.BackgroundSizeY is { Unit: not LengthUnit.Auto } ? w * imageH / imageW : imageH;
-				break;
-
-			default:
-				w = style.BackgroundSizeX.Value.GetPixels( rect.Width );
-				h = style.BackgroundSizeY is { Unit: not LengthUnit.Auto } sy2 ? sy2.GetPixels( rect.Height ) : w * imageH / imageW;
-				break;
-		}
-
-		return (w, h, Place( style.BackgroundPositionX, rect.Width, w ), Place( style.BackgroundPositionY, rect.Height, h ));
-
-		static float Place( Length? at, float box, float size ) => at switch
-		{
-			null => 0.0f,
-			{ Unit: LengthUnit.Percentage } p => ( box - size ) * p.Value / 100.0f,
-			{ } p => p.GetPixels( box, size ),
-		};
 	}
 
 	private static void GradientBox( Styles style, Rect rect, Vector4 corners, Vector4 cornersV, float opacity, UiClip clip,
