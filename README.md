@@ -39,7 +39,7 @@ implements - Rinten in `engine/Rinten.Engine/Systems/UI`, an app in `UI/Standalo
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup>
   <ItemGroup><ProjectReference Include="../Rinten-UI/Native/Rinten.UI.Native.csproj" /></ItemGroup>
   <Import Project="../Rinten-UI/Razor/Rinten.UI.Razor.targets" />
 </Project>
